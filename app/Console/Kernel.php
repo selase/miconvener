@@ -28,8 +28,12 @@ final class Kernel extends ConsoleKernel
         // both run in the same wake window rather than each causing its own.
         // The heartbeat runs on the same fifteen-minute wake as the checks, so it
         // proves the scheduler is alive without waking the environment more often.
+        // /health/scheduler needs this heartbeat even when health checks are paused.
         $schedule->command('health:schedule-check-heartbeat')->everyFifteenMinutes();
-        $schedule->command(RunHealthChecksCommand::class)->everyFifteenMinutes();
+        if (config('scheduling.health_checks_enabled')) {
+            $schedule->command(RunHealthChecksCommand::class)->everyFifteenMinutes();
+        }
+
         $schedule->command('backup:clean')->daily()->at('01:00');
         $schedule->command('backup:run')->daily()->at('01:30');
         $schedule->command('backup:monitor')->dailyAt('02:00');

@@ -21,3 +21,9 @@ npm run dev
 ```
 
 See [`manual.md`](manual.md) §1 for prerequisites and a walkthrough of each step.
+
+## Scheduled health checks on Laravel Cloud
+
+`SCHEDULE_HEALTH_CHECKS_ENABLED` defaults to `true`. To pause `health:check`, set the variable to `false` in the Cloud environment and redeploy so Cloud captures the updated schedule. Set it back to `true` or remove the variable and redeploy to resume the checks. After either deployment, use `php artisan schedule:list` to confirm the health entries and the backup schedules.
+
+The scheduler heartbeat stays registered every fifteen minutes for `/health/scheduler`. The endpoint continues to return HTTP 503 if the heartbeat is missing or at least 35 minutes old.
