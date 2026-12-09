@@ -19,6 +19,7 @@ use App\Mail\DuesReminder;
 use App\Mail\EnterpriseEnquiryReceived;
 use App\Mail\Events\AbstractDecisionNotificationMail;
 use App\Mail\Events\AutomatedNotificationMail;
+use App\Mail\Events\EventApplicationCompletionRequested;
 use App\Mail\Events\EventBlastMail;
 use App\Mail\Events\EventRegistrationConfirmed;
 use App\Mail\Events\EventRegistrationNeedsApproval;
@@ -296,6 +297,7 @@ test('every mailable renders', function (): void {
         'PlatformAttendeeAccessCodeMail' => fn () => new PlatformAttendeeAccessCodeMail('123456'),
         'AutomatedNotificationMail' => fn () => new AutomatedNotificationMail($event, 'Ama Serwaa', 'Two days to go', 'Congress begins in 2 days.', 'https://acme.test/pass', 'View Digital Pass'),
         'EventBlastMail' => fn () => new EventBlastMail($blast, 'Ama Serwaa', $registration->id),
+        'EventApplicationCompletionRequested' => fn () => new EventApplicationCompletionRequested($registration, 'https://miconvener.test/my/events/registration/application/completion'),
         'EventRegistrationConfirmed' => fn () => new EventRegistrationConfirmed($registration),
         'EventRegistrationNeedsApproval' => fn () => new EventRegistrationNeedsApproval($registration),
         'EventRegistrationPaymentInvite' => fn () => new EventRegistrationPaymentInvite($registration, 'Your seat is held until payment.'),
