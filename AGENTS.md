@@ -302,6 +302,10 @@ These are enforced by tests. Breaking one is a bug, not a style choice.
 - **Billing emails go through `BillingNotifier` only.** Receipt, payment failed, plan ending and plan ended are sent to the payer and `tenants.email`, once per `(type, dedupe_key)` in `billing_emails`. Call the notifier from every path that sees the event; the guard makes repeats a no-op. They are transactional: not metered against email credits, no opt-out.
 
 
+# Application completion
+
+Existing pending native event applications may receive an email-verified completion request. The invitation expires after seven days, binds the registration and its current recorded email, and snapshots original answers/phone encrypted at rest. Only current platform email proof authorises viewing or saving; checkout grants, phone identity and a forwarded URL do not. Completion locks event, registration, then invitation, validates one frozen current form schema, and saves only missing/invalid answers plus an absent collected phone. Identity, selected option, fees, provider references, tickets and approval status stay unchanged. Expired, replaced, consumed or stale requests cannot write. All registration-question/settings writers share the event lock. Request emails are transactional and unmetered; an organiser with `update event` sends them deliberately from the application review. Reviewers retain access to earlier answers after completion.
+
 # Event attendee imports
 
 CSV admission is `registration_source = external_import`; `admission_payment_source` distinguishes free, complimentary and paid elsewhere. Original external amounts/currency/reference remain typed provenance, while all native admission money fields stay zero and provider references stay null. Never post imported external declarations to either ledger or run native admission checkout/refunds against them. Independent supported contributions keep their own normal money path.

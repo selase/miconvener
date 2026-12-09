@@ -22,9 +22,7 @@ const application = {
         {
             title: 'About you',
             help: null,
-            answers: [
-                { label: 'Current year / level', value: 'Level 400 / Final year' },
-            ],
+            answers: [{ label: 'Current year / level', value: 'Level 400 / Final year' }],
         },
     ],
 };
@@ -111,4 +109,85 @@ describe('reviewing an application', () => {
 
         expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     });
+});
+
+describe('requesting application completion', () => {
+    const completion = { can_request: true, status: 'none' };
+    const mount = (onClose = vi.fn(), onDecided = vi.fn()) => {
+        render(
+            <ApplicationReviewModal
+                event={{ id: 'e1' }}
+                registration={{ id: 'r1', full_name: 'Esi Owusu', status: 'pending_approval' }}
+                onClose={onClose}
+                onDecided={onDecided}
+            />
+        );
+        return { onClose, onDecided };
+    };
+    beforeEach(() => csrfFetch.mockReset());
+
+    it('sends the exact request route, updates status, and neither closes nor decides', async () => {
+        csrfFetch
+            .mockReturnValueOnce(json({ ...application, completion }))
+            .mockReturnValueOnce(
+                json({
+                    message: 'Request queued.',
+                    completion: {
+                        can_request: true,
+                        status: 'pending',
+                        expires_at: '2026-12-16T10:00:00Z',
+                    },
+                })
+            );
+        const { onClose, onDecided } = mount();
+        fireEvent.click(await screen.findByRole('button', { name: 'Send completion request' }));
+        expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Request queued.');
+        expect(csrfFetch.mock.calls[1]).toEqual([
+            '/tenant.events.registrations.request-completion?event=e1&registration=r1',
+            { method: 'POST' },
+        ]);
+        expect(screen.getByText('Request status: pending')).toBeTruthy();
+        expect(screen.queryByRole('link')).toBeNull();
+        expect(onClose).not.toHaveBeenCalled();
+        expect(onDecided).not.toHaveBeenCalled();
+    });
+
+    it.each([false, undefined])(
+        'hides the action without explicit can_request=%s',
+        async (allowed) => {
+            csrfFetch.mockReturnValueOnce(
+                json({ ...application, completion: { status: 'completed', can_request: allowed } })
+            );
+            mount();
+            await screen.findByText('About you');
+            expect(screen.queryByRole('button', { name: 'Send completion request' })).toBeNull();
+        }
+    );
+
+    it.each(['refused', 'network', 'invalid-json'])(
+        'handles %s invitation errors without closing or deciding',
+        async (kind) => {
+            csrfFetch.mockReturnValueOnce(json({ ...application, completion }));
+            if (kind === 'network') csrfFetch.mockRejectedValueOnce(new Error('offline'));
+            else if (kind === 'invalid-json')
+                csrfFetch.mockResolvedValueOnce({
+                    ok: false,
+                    json: () => Promise.reject(new Error('html')),
+                });
+            else
+                csrfFetch.mockReturnValueOnce(
+                    json({ message: 'Please wait before sending again.' }, false)
+                );
+            const { onClose, onDecided } = mount();
+            fireEvent.click(await screen.findByRole('button', { name: 'Send completion request' }));
+            expect((await screen.findByRole('alert')).textContent).toContain(
+                kind === 'refused' ? 'Please wait' : 'could not be sent'
+            );
+            expect(screen.getByRole('button', { name: 'Send completion request' }).disabled).toBe(
+                false
+            );
+            expect(onClose).not.toHaveBeenCalled();
+            expect(onDecided).not.toHaveBeenCalled();
+        }
+    );
 });

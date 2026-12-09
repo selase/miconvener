@@ -15,10 +15,15 @@ export default function ApplicationReviewModal({ event, registration, onClose, o
     const [note, setNote] = useState('');
     const [working, setWorking] = useState(false);
     const [decisionError, setDecisionError] = useState(null);
+    const [requesting, setRequesting] = useState(false);
+    const [completionFeedback, setCompletionFeedback] = useState(null);
+    const [completionError, setCompletionError] = useState(null);
 
     useEffect(() => {
         let cancelled = false;
         setApplication(null);
+        setCompletionFeedback(null);
+        setCompletionError(null);
         setLoadError(null);
         csrfFetch(
             route('tenant.events.registrations.application', {
@@ -62,6 +67,39 @@ export default function ApplicationReviewModal({ event, registration, onClose, o
         }
     };
 
+    const requestCompletion = async () => {
+        setRequesting(true);
+        setCompletionFeedback(null);
+        setCompletionError(null);
+        try {
+            const response = await csrfFetch(
+                route('tenant.events.registrations.request-completion', {
+                    event: event.id,
+                    registration: registration.id,
+                }),
+                { method: 'POST' }
+            );
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                setCompletionError(
+                    result.message || 'The completion request could not be sent. Try again.'
+                );
+                return;
+            }
+            setApplication((current) => ({
+                ...current,
+                completion: result.completion ?? current.completion,
+            }));
+            setCompletionFeedback(result.message || 'Completion request sent to the applicant.');
+        } catch {
+            setCompletionError(
+                'The completion request could not be sent. Check your connection and try again.'
+            );
+        } finally {
+            setRequesting(false);
+        }
+    };
+
     const applicant = application?.applicant;
     const canDecide = (applicant?.status ?? registration.status) === 'pending_approval';
 
@@ -92,14 +130,14 @@ export default function ApplicationReviewModal({ event, registration, onClose, o
                         <Button
                             type="button"
                             onClick={() => setDeclining(false)}
-                            disabled={working}
+                            disabled={requesting || working}
                         >
                             Back
                         </Button>
                         <Button
                             type="button"
                             onClick={() => decide('reject', { note: note.trim() || null })}
-                            disabled={working}
+                            disabled={requesting || working}
                             className="border-danger-fg/40 text-danger-fg hover:bg-danger-bg"
                         >
                             Decline application
@@ -111,7 +149,7 @@ export default function ApplicationReviewModal({ event, registration, onClose, o
                     <Button
                         type="button"
                         onClick={() => setDeclining(true)}
-                        disabled={working || !application}
+                        disabled={requesting || working || !application}
                     >
                         Decline
                     </Button>
@@ -119,7 +157,7 @@ export default function ApplicationReviewModal({ event, registration, onClose, o
                         type="button"
                         variant="primary"
                         onClick={() => decide('approve')}
-                        disabled={working || !application}
+                        disabled={requesting || working || !application}
                     >
                         Approve
                     </Button>
@@ -147,6 +185,54 @@ export default function ApplicationReviewModal({ event, registration, onClose, o
             )}
             {application && (
                 <div className="space-y-6">
+                    {application.completion && (
+                        <section
+                            className="space-y-2 rounded-lg border border-border p-4"
+                            aria-label="Application completion"
+                        >
+                            <h3 className="text-sm font-medium text-ink">Application completion</h3>
+                            <p className="text-sm text-ink-secondary">
+                                Request status: {application.completion.status}
+                            </p>
+                            {application.completion.requested_at && (
+                                <p className="text-xs text-ink-secondary">
+                                    Requested:{' '}
+                                    {new Date(application.completion.requested_at).toLocaleString()}
+                                </p>
+                            )}
+                            {application.completion.expires_at && (
+                                <p className="text-xs text-ink-secondary">
+                                    Expires:{' '}
+                                    {new Date(application.completion.expires_at).toLocaleString()}
+                                </p>
+                            )}
+                            {application.completion.completed_at && (
+                                <p className="text-xs text-ink-secondary">
+                                    Completed:{' '}
+                                    {new Date(application.completion.completed_at).toLocaleString()}
+                                </p>
+                            )}
+                            {completionFeedback && (
+                                <p role="status" className="text-sm text-ink">
+                                    {completionFeedback}
+                                </p>
+                            )}
+                            {completionError && (
+                                <p role="alert" className="text-sm text-danger-fg">
+                                    {completionError}
+                                </p>
+                            )}
+                            {application.completion.can_request && (
+                                <Button
+                                    type="button"
+                                    disabled={requesting || working}
+                                    onClick={requestCompletion}
+                                >
+                                    {requesting ? 'Sending…' : 'Send completion request'}
+                                </Button>
+                            )}
+                        </section>
+                    )}
                     <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
                         <Detail label="Email" value={applicant.email} />
                         <Detail label="Phone" value={applicant.phone} />
