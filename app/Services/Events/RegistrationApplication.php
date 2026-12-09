@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Events;
 
+use App\Models\EventApplicationCompletion;
 use App\Models\EventFormField;
 use App\Models\EventRegistration;
 use Illuminate\Support\Str;
@@ -66,6 +67,22 @@ final class RegistrationApplication
                     array_keys($orphans),
                 ),
             ];
+        }
+
+        $completedRequests = EventApplicationCompletion::where('tenant_id', $registration->tenant_id)
+            ->where('registration_id', $registration->id)->whereNotNull('completed_at')->orderBy('created_at')->get();
+        foreach ($completedRequests as $request) {
+            $earlier = [];
+            foreach ($request->original_answers as $key => $value) {
+                if ($value === ($answers[$key] ?? null)) {
+                    continue;
+                }
+                $field = $fields->firstWhere('field_key', $key);
+                $earlier[] = ['label' => $field->label ?? Str::headline($key), 'value' => $this->display($field, $value)];
+            }
+            if ($earlier !== []) {
+                $sections[] = ['title' => 'Earlier answers (before completion)', 'help' => 'Saved before the completion request on '.$request->created_at->toFormattedDateString().'.', 'answers' => $earlier];
+            }
         }
 
         return [

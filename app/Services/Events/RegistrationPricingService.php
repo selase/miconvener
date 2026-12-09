@@ -7,6 +7,7 @@ namespace App\Services\Events;
 use App\Models\Event;
 use App\Models\EventFormField;
 use App\Models\EventTicketType;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
 final class RegistrationPricingService
@@ -14,14 +15,15 @@ final class RegistrationPricingService
     /**
      * Validate form answers against event form field rules and conditional dependencies.
      *
+     * @param  Collection<int, EventFormField>|null  $fields
      * @param  array<string, mixed>  $rawAnswers
      * @return array<string, mixed> Cleaned, active answers
      *
      * @throws ValidationException
      */
-    public function validateAndCleanAnswers(Event $event, array $rawAnswers): array
+    public function validateAndCleanAnswers(Event $event, array $rawAnswers, ?Collection $fields = null): array
     {
-        $fields = $event->formFields()->ordered()->get();
+        $fields ??= $event->formFields()->ordered()->get();
         $cleanedAnswers = [];
         $errors = [];
 

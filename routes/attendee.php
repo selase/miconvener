@@ -82,6 +82,9 @@ Route::prefix('my')->group(function (): void {
         Route::patch('/contributions/{contribution}/tribute', [PlatformAttendeeAccessController::class, 'updateTribute'])->name('attendee.my.contributions.tribute');
     });
 
+    Route::get('/events/{registration}/application/{completion}', [App\Http\Controllers\Public\ApplicationCompletionController::class, 'show'])->whereUuid(['registration', 'completion'])->name('attendee.my.events.application');
+    Route::post('/events/{registration}/application/{completion}', [App\Http\Controllers\Public\ApplicationCompletionController::class, 'update'])->whereUuid(['registration', 'completion'])->middleware('throttle:public-registration')->name('attendee.my.events.application.submit');
+
     // Event workspace endpoints (authorized via platform email proof or checkout grant)
     Route::prefix('events/{registration}')->group(function (): void {
         Route::post('/public-profile/photo', [App\Http\Controllers\Public\PublicAttendeeProfileController::class, 'upload'])->whereUuid('registration')->middleware('throttle:public-registration')->name('attendee.my.events.public-profile.photo');

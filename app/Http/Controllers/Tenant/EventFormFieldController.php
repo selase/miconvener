@@ -34,19 +34,23 @@ final class EventFormFieldController extends Controller
         $this->authorize('update event');
         $tenant = $this->getTenant();
         $eventModel = $this->findEvent($tenant->id, $event);
-        $this->guardChoicePricing($request, $eventModel);
 
-        $validated = $this->validateFormField($request, $eventModel);
+        return $eventModel->getConnection()->transaction(function () use ($eventModel, $request, $tenant): JsonResponse {
+            $eventModel = Event::query()->whereKey($eventModel->id)->lockForUpdate()->firstOrFail();
+            $this->guardChoicePricing($request, $eventModel);
 
-        $maxSort = (int) $eventModel->formFields()->max('sort_order');
+            $validated = $this->validateFormField($request, $eventModel);
 
-        $field = $eventModel->formFields()->create([
-            ...$validated,
-            'tenant_id' => $tenant->id,
-            'sort_order' => $maxSort + 1,
-        ]);
+            $maxSort = (int) $eventModel->formFields()->max('sort_order');
 
-        return response()->json($field, 201);
+            $field = $eventModel->formFields()->create([
+                ...$validated,
+                'tenant_id' => $tenant->id,
+                'sort_order' => $maxSort + 1,
+            ]);
+
+            return response()->json($field, 201);
+        }, 3);
     }
 
     public function update(Request $request, string $subdomain, string $event, string $field): JsonResponse
@@ -54,15 +58,19 @@ final class EventFormFieldController extends Controller
         $this->authorize('update event');
         $tenant = $this->getTenant();
         $eventModel = $this->findEvent($tenant->id, $event);
-        $this->guardChoicePricing($request, $eventModel);
 
-        $formFieldModel = $eventModel->formFields()->where('id', $field)->firstOrFail();
+        return $eventModel->getConnection()->transaction(function () use ($eventModel, $request, $field): JsonResponse {
+            $eventModel = Event::query()->whereKey($eventModel->id)->lockForUpdate()->firstOrFail();
+            $this->guardChoicePricing($request, $eventModel);
 
-        $validated = $this->validateFormField($request, $eventModel, $formFieldModel);
+            $formFieldModel = $eventModel->formFields()->where('id', $field)->firstOrFail();
 
-        $formFieldModel->update($validated);
+            $validated = $this->validateFormField($request, $eventModel, $formFieldModel);
 
-        return response()->json($formFieldModel);
+            $formFieldModel->update($validated);
+
+            return response()->json($formFieldModel);
+        }, 3);
     }
 
     public function destroy(string $subdomain, string $event, string $field): JsonResponse
@@ -70,12 +78,16 @@ final class EventFormFieldController extends Controller
         $this->authorize('update event');
         $tenant = $this->getTenant();
         $eventModel = $this->findEvent($tenant->id, $event);
-        $this->guardChoicePricing(request(), $eventModel);
 
-        $formFieldModel = $eventModel->formFields()->where('id', $field)->firstOrFail();
-        $formFieldModel->delete();
+        return $eventModel->getConnection()->transaction(function () use ($eventModel, $field): JsonResponse {
+            $eventModel = Event::query()->whereKey($eventModel->id)->lockForUpdate()->firstOrFail();
+            $this->guardChoicePricing(request(), $eventModel);
 
-        return response()->json(['message' => 'Form field deleted successfully.']);
+            $formFieldModel = $eventModel->formFields()->where('id', $field)->firstOrFail();
+            $formFieldModel->delete();
+
+            return response()->json(['message' => 'Form field deleted successfully.']);
+        }, 3);
     }
 
     public function reorder(Request $request, string $subdomain, string $event): JsonResponse
@@ -83,18 +95,22 @@ final class EventFormFieldController extends Controller
         $this->authorize('update event');
         $tenant = $this->getTenant();
         $eventModel = $this->findEvent($tenant->id, $event);
-        $this->guardChoicePricing($request, $eventModel);
 
-        $validated = $request->validate([
-            'order' => ['required', 'array'],
-            'order.*' => ['string', 'exists:landlord.event_form_fields,id'],
-        ]);
+        return $eventModel->getConnection()->transaction(function () use ($eventModel, $request): JsonResponse {
+            $eventModel = Event::query()->whereKey($eventModel->id)->lockForUpdate()->firstOrFail();
+            $this->guardChoicePricing($request, $eventModel);
 
-        foreach ($validated['order'] as $index => $fieldId) {
-            $eventModel->formFields()->where('id', $fieldId)->update(['sort_order' => $index]);
-        }
+            $validated = $request->validate([
+                'order' => ['required', 'array'],
+                'order.*' => ['string', 'exists:landlord.event_form_fields,id'],
+            ]);
 
-        return response()->json(['message' => 'Fields reordered.']);
+            foreach ($validated['order'] as $index => $fieldId) {
+                $eventModel->formFields()->where('id', $fieldId)->update(['sort_order' => $index]);
+            }
+
+            return response()->json(['message' => 'Fields reordered.']);
+        }, 3);
     }
 
     public function updateSettings(Request $request, string $subdomain, string $event): JsonResponse
@@ -103,48 +119,51 @@ final class EventFormFieldController extends Controller
         $tenant = $this->getTenant();
         $eventModel = $this->findEvent($tenant->id, $event);
 
-        $payload = $request->all();
+        return $eventModel->getConnection()->transaction(function () use ($eventModel, $request): JsonResponse {
+            $eventModel = Event::query()->whereKey($eventModel->id)->lockForUpdate()->firstOrFail();
+            $payload = $request->all();
 
-        if (isset($payload['phone']) || isset($payload['dietary_requirements']) || isset($payload['accessibility_needs'])) {
-            $phone = $payload['phone'] ?? 'optional';
-            $dietary = $payload['dietary_requirements'] ?? 'optional';
-            $accessibility = $payload['accessibility_needs'] ?? 'optional';
+            if (isset($payload['phone']) || isset($payload['dietary_requirements']) || isset($payload['accessibility_needs'])) {
+                $phone = $payload['phone'] ?? 'optional';
+                $dietary = $payload['dietary_requirements'] ?? 'optional';
+                $accessibility = $payload['accessibility_needs'] ?? 'optional';
 
-            $normalized = [
-                'collect_phone' => $phone !== 'hidden',
-                'require_phone' => $phone === 'required',
-                'collect_dietary' => $dietary !== 'hidden',
-                'require_dietary' => $dietary === 'required',
-                'collect_accessibility' => $accessibility !== 'hidden',
-                'require_accessibility' => $accessibility === 'required',
-                'phone' => $phone,
-                'dietary_requirements' => $dietary,
-                'accessibility_needs' => $accessibility,
-            ];
-        } else {
-            $validated = $request->validate([
-                'collect_phone' => ['required', 'boolean'],
-                'require_phone' => ['required', 'boolean'],
-                'collect_dietary' => ['required', 'boolean'],
-                'require_dietary' => ['required', 'boolean'],
-                'collect_accessibility' => ['required', 'boolean'],
-                'require_accessibility' => ['required', 'boolean'],
+                $normalized = [
+                    'collect_phone' => $phone !== 'hidden',
+                    'require_phone' => $phone === 'required',
+                    'collect_dietary' => $dietary !== 'hidden',
+                    'require_dietary' => $dietary === 'required',
+                    'collect_accessibility' => $accessibility !== 'hidden',
+                    'require_accessibility' => $accessibility === 'required',
+                    'phone' => $phone,
+                    'dietary_requirements' => $dietary,
+                    'accessibility_needs' => $accessibility,
+                ];
+            } else {
+                $validated = $request->validate([
+                    'collect_phone' => ['required', 'boolean'],
+                    'require_phone' => ['required', 'boolean'],
+                    'collect_dietary' => ['required', 'boolean'],
+                    'require_dietary' => ['required', 'boolean'],
+                    'collect_accessibility' => ['required', 'boolean'],
+                    'require_accessibility' => ['required', 'boolean'],
+                ]);
+
+                $normalized = [
+                    ...$validated,
+                    'phone' => ! $validated['collect_phone'] ? 'hidden' : ($validated['require_phone'] ? 'required' : 'optional'),
+                    'dietary_requirements' => ! $validated['collect_dietary'] ? 'hidden' : ($validated['require_dietary'] ? 'required' : 'optional'),
+                    'accessibility_needs' => ! $validated['collect_accessibility'] ? 'hidden' : ($validated['require_accessibility'] ? 'required' : 'optional'),
+                ];
+            }
+
+            $eventModel->update(['registration_settings' => $normalized]);
+
+            return response()->json([
+                'message' => 'Registration settings updated.',
+                'registration_settings' => $eventModel->effectiveRegistrationSettings(),
             ]);
-
-            $normalized = [
-                ...$validated,
-                'phone' => ! $validated['collect_phone'] ? 'hidden' : ($validated['require_phone'] ? 'required' : 'optional'),
-                'dietary_requirements' => ! $validated['collect_dietary'] ? 'hidden' : ($validated['require_dietary'] ? 'required' : 'optional'),
-                'accessibility_needs' => ! $validated['collect_accessibility'] ? 'hidden' : ($validated['require_accessibility'] ? 'required' : 'optional'),
-            ];
-        }
-
-        $eventModel->update(['registration_settings' => $normalized]);
-
-        return response()->json([
-            'message' => 'Registration settings updated.',
-            'registration_settings' => $eventModel->effectiveRegistrationSettings(),
-        ]);
+        }, 3);
     }
 
     private function isScopedOrganiser(Event $event): bool

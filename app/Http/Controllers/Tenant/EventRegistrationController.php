@@ -61,7 +61,19 @@ final class EventRegistrationController extends Controller
         $eventModel = $this->findEvent($this->getTenant()->id, $event);
         $registrationModel = $eventModel->registrations()->with('ticketType:id,name')->where('id', $registration)->firstOrFail();
 
-        return response()->json(app(\App\Services\Events\RegistrationApplication::class)->describe($registrationModel))
+        return response()->json(app(\App\Services\Events\RegistrationApplication::class)->describe($registrationModel) + ['completion' => app(\App\Services\Events\ApplicationCompletion::class)->status($registrationModel, request()->user()->can('update event'))])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function requestCompletion(string $subdomain, string $event, string $registration): JsonResponse
+    {
+        $this->authorize('update event');
+        $eventModel = $this->findEvent($this->getTenant()->id, $event);
+        $record = $eventModel->registrations()->findOrFail($registration);
+        $service = app(\App\Services\Events\ApplicationCompletion::class);
+        $service->request($record, request()->user());
+
+        return response()->json(['message' => 'Completion email queued for the applicant. The link expires in seven days.', 'completion' => $service->status($record, true)])
             ->header('Cache-Control', 'private, no-store');
     }
 
