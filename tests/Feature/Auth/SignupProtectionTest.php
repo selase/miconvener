@@ -79,7 +79,8 @@ test('verification resends share the signup recipient budget and remain recovera
     $this->post('/register', protectedSignupInput($this))->assertRedirect(route('verification.notice'));
     $this->post(route('verification.send'))->assertRedirect();
     $this->post(route('verification.send'))->assertRedirect();
-    $this->post(route('verification.send'))->assertStatus(429);
+    $this->post(route('verification.send'))->assertRedirect()->assertSessionHas('status', 'verification-throttled');
+    Notification::assertSentToTimes(User::query()->where('email', 'signup@example.org')->sole(), VerifyEmail::class, 3);
     expect(Tenant::query()->count())->toBe(0);
 });
 
@@ -102,4 +103,92 @@ test('workspace creation rechecks fresh email proof before persisting a tenant',
         // The database assertion is the security boundary, regardless of the refusal response.
     }
     expect(Tenant::query()->count())->toBe(0);
+});
+
+test('valid signup still works after a distributed invalid signup flood', function (): void {
+    for ($i = 1; $i <= 60; $i++) {
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.'.$i])->postJson('/register', ['email' => 'signup@example.org'])->assertUnprocessable();
+    }
+    $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.20']);
+    $this->post('/register', protectedSignupInput($this))->assertRedirect(route('verification.notice'));
+    Notification::assertSentTo(User::query()->where('email', 'signup@example.org')->sole(), VerifyEmail::class);
+    expect(Tenant::query()->count())->toBe(0);
+});
+
+test('valid signup is not blocked by filled honeypot submissions targeting its address', function (): void {
+    $input = protectedSignupInput($this);
+    for ($i = 1; $i <= 3; $i++) {
+        $bad = $input;
+        $bad['contact_website'] = 'bot';
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.'.$i])->postJson('/register', $bad)->assertUnprocessable()->assertJsonValidationErrors('contact_website');
+    }
+    $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.25'])->post('/register', $input)->assertRedirect(route('verification.notice'));
+    Notification::assertSentTo(User::query()->where('email', 'signup@example.org')->sole(), VerifyEmail::class);
+});
+
+test('genuine mail exhaustion keeps new accounts pending and reports when to retry', function (): void {
+    $sender = app(App\Services\Auth\SignupVerificationEmails::class);
+    for ($i = 0; $i < 50; $i++) {
+        $user = User::factory()->unverified()->create();
+        expect($sender->send($user))->toBe(0);
+    }
+    $this->post('/register', protectedSignupInput($this))->assertRedirect(route('verification.notice'))->assertSessionHas('verification_retry_after', fn ($seconds) => $seconds > 0);
+    $this->get(route('verification.notice'))->assertSee('Email delivery is temporarily busy');
+    expect(User::query()->where('email', 'signup@example.org')->sole()->pending_signup)->not->toBeNull();
+    expect(Tenant::query()->count())->toBe(0);
+    Notification::assertCount(50);
+    $this->travel(61)->minutes();
+    $this->post(route('verification.send'))->assertRedirect()->assertSessionHas('status', 'verification-link-sent');
+    Notification::assertCount(51);
+});
+
+test('the verification email recipient budget is shared between initial mail and resends', function (): void {
+    $sender = app(App\Services\Auth\SignupVerificationEmails::class);
+    $user = User::factory()->unverified()->create();
+    expect($sender->send($user))->toBe(0)->and($sender->send($user))->toBe(0)->and($sender->send($user))->toBe(0);
+    expect($sender->send($user))->toBeGreaterThan(0);
+    Notification::assertSentToTimes($user, VerifyEmail::class, 3);
+});
+
+test('an uncertain verification transport retains its reserved budget', function (): void {
+    $sender = app(App\Services\Auth\SignupVerificationEmails::class);
+    $user = User::factory()->unverified()->create();
+    Notification::partialMock()->shouldReceive('send')->times(3)->andThrow(new RuntimeException('Uncertain transport'));
+    for ($i = 0; $i < 3; $i++) {
+        expect(fn () => $sender->send($user))->toThrow(RuntimeException::class, 'Uncertain transport');
+    }
+    expect($sender->send($user))->toBeGreaterThan(0);
+});
+
+test('verification email counters remain shared across independent local limiter instances', function (): void {
+    $user = User::factory()->unverified()->create();
+    $freshLocalLimiter = function (): void {
+        app()->instance(Illuminate\Cache\RateLimiter::class, new Illuminate\Cache\RateLimiter(new Illuminate\Cache\Repository(new Illuminate\Cache\ArrayStore)));
+        Illuminate\Support\Facades\RateLimiter::clearResolvedInstance(Illuminate\Cache\RateLimiter::class);
+    };
+    $freshLocalLimiter();
+    $sender = app(App\Services\Auth\SignupVerificationEmails::class);
+    expect($sender->send($user))->toBe(0)->and($sender->send($user))->toBe(0)->and($sender->send($user))->toBe(0);
+    $freshLocalLimiter();
+    expect(app(App\Services\Auth\SignupVerificationEmails::class)->send($user))->toBeGreaterThan(0);
+    Notification::assertSentToTimes($user, VerifyEmail::class, 3);
+});
+
+test('verification reservations bound cleanup of expired shared counter records', function (): void {
+    Illuminate\Support\Facades\Cache::store('signup_mail')->put('expired-budget-test', 1, 1);
+    $this->travel(2)->seconds();
+    $user = User::factory()->unverified()->create();
+    expect(app(App\Services\Auth\SignupVerificationEmails::class)->send($user))->toBe(0);
+    expect(Illuminate\Support\Facades\DB::connection('landlord')->table('signup_verification_mail_cache')->where('expiration', '<=', now()->timestamp)->count())->toBe(0);
+});
+
+test('rollback cannot erase active verification email reservations', function (): void {
+    $user = User::factory()->unverified()->create();
+    $sender = app(App\Services\Auth\SignupVerificationEmails::class);
+    expect($sender->send($user))->toBe(0);
+    $migration = require database_path('migrations/landlord/2026_12_16_135409_create_signup_verification_mail_cache_table.php');
+    expect(fn () => $migration->down())->toThrow(RuntimeException::class, 'Active verification email reservations');
+    expect($sender->send($user))->toBe(0)->and($sender->send($user))->toBe(0);
+    expect($sender->send($user))->toBeGreaterThan(0);
+    Notification::assertSentToTimes($user, VerifyEmail::class, 3);
 });

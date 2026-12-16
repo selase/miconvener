@@ -17,6 +17,14 @@
         Thanks for signing up! Before you continue, please verify your email address by clicking the link we just sent you.
     </p>
 
+    @if (session('verification_retry_after', 0) > 0)
+        <div role="status" class="mt-5 rounded-xl bg-blue-50 border border-blue-100 px-4 py-3 text-sm text-slate-700">
+            Email delivery is temporarily busy. Your account is saved.
+            @if (auth()->user()->pending_signup) No organisation has been created. @endif
+            Please try requesting your verification link again in {{ max(1, (int) ceil(session('verification_retry_after') / 60)) }} minute(s).
+        </div>
+    @endif
+
     @if (session('status') == 'verification-link-sent')
         <div class="mt-5 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-700">
             A new verification link has been sent to your email address.

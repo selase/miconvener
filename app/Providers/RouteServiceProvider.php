@@ -55,19 +55,20 @@ final class RouteServiceProvider extends ServiceProvider
      */
     private function configureRateLimiting(): void
     {
-        foreach (['signup', 'password-reset'] as $action) {
-            RateLimiter::for($action, function (Request $request) use ($action): array {
-                $email = $action === 'signup' && $request->routeIs('verification.send')
-                    ? $request->user()?->email : $request->input('email');
-                $recipient = is_string($email) ? mb_strtolower(mb_trim($email)) : '';
+        RateLimiter::for('signup', fn (Request $request): array => [
+            Limit::perMinutes(10, 3)->by('signup-attempt:v2:ip:'.$request->ip()),
+        ]);
 
-                return [
-                    Limit::perMinutes(10, $action === 'signup' ? 3 : 5)->by($action.':ip:'.$request->ip()),
-                    Limit::perHour(3)->by($action.':recipient:'.hash('sha256', $recipient)),
-                    Limit::perHour($action === 'signup' ? 50 : 100)->by($action.':application'),
-                ];
-            });
-        }
+        RateLimiter::for('password-reset', function (Request $request): array {
+            $email = $request->input('email');
+            $recipient = is_string($email) ? mb_strtolower(mb_trim($email)) : '';
+
+            return [
+                Limit::perMinutes(10, 5)->by('password-reset:ip:'.$request->ip()),
+                Limit::perHour(3)->by('password-reset:recipient:'.hash('sha256', $recipient)),
+                Limit::perHour(100)->by('password-reset:application'),
+            ];
+        });
 
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(60)
             ->by($request->user()?->id ?: $request->ip()));

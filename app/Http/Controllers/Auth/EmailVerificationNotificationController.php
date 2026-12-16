@@ -25,8 +25,9 @@ final class EmailVerificationNotificationController extends Controller
             return redirect()->intended(RouteServiceProvider::HOME);
         }
 
-        $request->user()->sendEmailVerificationNotification();
+        $retryAfter = app(\App\Services\Auth\SignupVerificationEmails::class)->send($request->user());
 
-        return back()->with('status', 'verification-link-sent');
+        return back()->with('status', $retryAfter > 0 ? 'verification-throttled' : 'verification-link-sent')
+            ->with('verification_retry_after', $retryAfter);
     }
 }

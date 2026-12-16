@@ -28,12 +28,12 @@ final class PublicMailRateLimitTest extends TestCase
         $this->postJson('/register', ['email' => 'another-invalid'])->assertStatus(429)->assertHeader('Retry-After');
     }
 
-    public function test_signup_recipient_budget_is_shared_across_ips(): void
+    public function test_invalid_signup_payloads_cannot_poison_a_recipient_budget(): void
     {
         for ($i = 1; $i <= 3; $i++) {
             $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.'.$i])->postJson('/register', ['email' => $i % 2 ? 'INVALID' : 'invalid'])->assertUnprocessable();
         }
-        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.4'])->postJson('/register', ['email' => 'Invalid'])->assertStatus(429);
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.4'])->postJson('/register', ['email' => 'Invalid'])->assertUnprocessable();
     }
 
     public function test_password_reset_source_budget_limits_rotating_recipients(): void
@@ -52,12 +52,12 @@ final class PublicMailRateLimitTest extends TestCase
         $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.4'])->postJson('/forgot-password', ['email' => 'Invalid'])->assertStatus(429)->assertHeader('Retry-After');
     }
 
-    public function test_application_budget_limits_distributed_signup_requests(): void
+    public function test_distributed_invalid_signup_does_not_consume_email_capacity(): void
     {
-        for ($i = 1; $i <= 50; $i++) {
+        for ($i = 1; $i <= 60; $i++) {
             $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.'.$i])->postJson('/register', ['email' => 'invalid-'.$i])->assertUnprocessable();
         }
-        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.101'])->postJson('/register', ['email' => 'invalid-101'])->assertStatus(429);
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.101'])->postJson('/register', ['email' => 'invalid-101'])->assertUnprocessable();
     }
 
     public function test_non_string_email_is_counted_without_server_error(): void
