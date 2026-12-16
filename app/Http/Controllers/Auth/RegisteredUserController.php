@@ -56,9 +56,9 @@ final class RegisteredUserController extends Controller
         $request->session()->forget('signup_form_nonce');
         Auth::login($user);
         $request->session()->regenerate();
-        $user->sendEmailVerificationNotification();
+        $retryAfter = app(\App\Services\Auth\SignupVerificationEmails::class)->send($user);
 
-        return redirect()->route('verification.notice');
+        return redirect()->route('verification.notice')->with('verification_retry_after', $retryAfter);
     }
 
     public function complete(Request $request): Factory|View|RedirectResponse
