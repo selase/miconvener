@@ -35,6 +35,14 @@ return [
 
     'stores' => [
 
+        'signup_mail' => [
+            'driver' => 'database',
+            'table' => 'signup_verification_mail_cache',
+            'connection' => 'landlord',
+            'lock_connection' => 'landlord',
+            'lock_table' => 'portal_session_locks',
+        ],
+
         // Lock-only store; shared by all web instances, independent of value caching.
         'portal_sessions' => [
             'driver' => 'database',

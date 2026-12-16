@@ -159,3 +159,36 @@ test('an uncertain verification transport retains its reserved budget', function
     }
     expect($sender->send($user))->toBeGreaterThan(0);
 });
+
+test('verification email counters remain shared across independent local limiter instances', function (): void {
+    $user = User::factory()->unverified()->create();
+    $freshLocalLimiter = function (): void {
+        app()->instance(Illuminate\Cache\RateLimiter::class, new Illuminate\Cache\RateLimiter(new Illuminate\Cache\Repository(new Illuminate\Cache\ArrayStore)));
+        Illuminate\Support\Facades\RateLimiter::clearResolvedInstance(Illuminate\Cache\RateLimiter::class);
+    };
+    $freshLocalLimiter();
+    $sender = app(App\Services\Auth\SignupVerificationEmails::class);
+    expect($sender->send($user))->toBe(0)->and($sender->send($user))->toBe(0)->and($sender->send($user))->toBe(0);
+    $freshLocalLimiter();
+    expect(app(App\Services\Auth\SignupVerificationEmails::class)->send($user))->toBeGreaterThan(0);
+    Notification::assertSentToTimes($user, VerifyEmail::class, 3);
+});
+
+test('verification reservations bound cleanup of expired shared counter records', function (): void {
+    Illuminate\Support\Facades\Cache::store('signup_mail')->put('expired-budget-test', 1, 1);
+    $this->travel(2)->seconds();
+    $user = User::factory()->unverified()->create();
+    expect(app(App\Services\Auth\SignupVerificationEmails::class)->send($user))->toBe(0);
+    expect(Illuminate\Support\Facades\DB::connection('landlord')->table('signup_verification_mail_cache')->where('expiration', '<=', now()->timestamp)->count())->toBe(0);
+});
+
+test('rollback cannot erase active verification email reservations', function (): void {
+    $user = User::factory()->unverified()->create();
+    $sender = app(App\Services\Auth\SignupVerificationEmails::class);
+    expect($sender->send($user))->toBe(0);
+    $migration = require database_path('migrations/landlord/2026_12_16_135409_create_signup_verification_mail_cache_table.php');
+    expect(fn () => $migration->down())->toThrow(RuntimeException::class, 'Active verification email reservations');
+    expect($sender->send($user))->toBe(0)->and($sender->send($user))->toBe(0);
+    expect($sender->send($user))->toBeGreaterThan(0);
+    Notification::assertSentToTimes($user, VerifyEmail::class, 3);
+});
