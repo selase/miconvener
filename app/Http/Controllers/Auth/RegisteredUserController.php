@@ -16,10 +16,8 @@ use Illuminate\Contracts\View\Factory;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Routing\Redirector;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
 final class RegisteredUserController extends Controller
@@ -29,9 +27,9 @@ final class RegisteredUserController extends Controller
     /**
      * Display the registration view.
      */
-    public function create(): Factory|View
+    public function create(Request $request): Factory|View
     {
-        return view('auth.register');
+        return view('auth.register', ['signupChallenge' => app(\App\Services\Auth\SignupFormProtection::class)->issue($request)]);
     }
 
     /**
@@ -39,22 +37,58 @@ final class RegisteredUserController extends Controller
      *
      * @throws ValidationException
      */
-    public function store(Request $request): Redirector|RedirectResponse
+    public function store(\App\Http\Requests\Auth\RegisterAccountRequest $request): RedirectResponse
     {
-        $email = $request->input('email');
-        if (is_string($email)) {
-            $request->merge(['email' => mb_strtolower(mb_trim($email))]);
-        }
-        $request->validate([
-            'first_name' => ['required', 'string', 'max:255'],
-            'last_name' => ['required', 'string', 'max:255'],
-            'organization_name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', 'unique:users'],
-            'password' => ['required', 'confirmed', Password::defaults()],
-            'plan' => ['required', 'string', 'exists:packages,slug'],
-            'slug' => TenantHandle::rules(),
-        ], TenantHandle::messages());
+        $user = \Illuminate\Support\Facades\DB::connection('landlord')->transaction(function () use ($request): User {
+            $user = User::query()->create([
+                'first_name' => $request->string('first_name')->toString(),
+                'last_name' => $request->string('last_name')->toString(),
+                'email' => $request->string('email')->toString(),
+                'password' => Hash::make($request->string('password')->toString()),
+                'status' => User::STATUS_ACTIVE,
+            ]);
+            $user->forceFill(['pending_signup' => $request->safe()->only(['organization_name', 'slug', 'plan']) + [
+                'signup_currency' => app(\App\Services\Pricing\VisitorCurrency::class)->forVisitor($request),
+            ]])->save();
 
+            return $user;
+        });
+        $request->session()->forget('signup_form_nonce');
+        Auth::login($user);
+        $request->session()->regenerate();
+        $user->sendEmailVerificationNotification();
+
+        return redirect()->route('verification.notice');
+    }
+
+    public function complete(Request $request): Factory|View|RedirectResponse
+    {
+        if (! $request->user()->hasVerifiedEmail()) {
+            return redirect()->route('verification.notice');
+        }
+        if (! $request->user()->pending_signup) {
+            return redirect()->route('workspaces.index');
+        }
+        if ($request->isMethod('get')) {
+            return view('auth.complete-signup');
+        }
+
+        return \Illuminate\Support\Facades\DB::connection('landlord')->transaction(function () use ($request): RedirectResponse {
+            $user = User::query()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+            abort_unless($user->hasVerifiedEmail() && $user->status === User::STATUS_ACTIVE, 403);
+            if (! $user->pending_signup) {
+                return redirect()->route('workspaces.index');
+            }
+            $input = new Request($user->pending_signup + ['email' => $user->email]);
+            $response = $this->provision($input, $user);
+            $user->forceFill(['pending_signup' => null])->save();
+
+            return $response;
+        });
+    }
+
+    private function provision(Request $request, User $user): RedirectResponse
+    {
         /** @var Package $package */
         $package = Package::where('slug', $request->input('plan'))->firstOrFail();
 
@@ -64,18 +98,7 @@ final class RegisteredUserController extends Controller
             $package = Package::query()->where('is_free', true)->orderBy('sort_order')->firstOrFail();
         }
 
-        // Create user
-        $user = User::query()->create([
-            'first_name' => $request->string('first_name')->toString(),
-            'last_name' => $request->string('last_name')->toString(),
-            'email' => $request->string('email')->toString(),
-            'password' => Hash::make($request->string('password')->toString()),
-            // Without this the owner of every self-registered organization was
-            // left with a null status, which reads as "not active" -- so the
-            // guard that refuses to remove the final active Org Superadmin
-            // never fired for exactly the person it exists to protect.
-            'status' => User::STATUS_ACTIVE,
-        ]);
+        \Illuminate\Support\Facades\Validator::make($request->all(), ['slug' => TenantHandle::rules()])->validate();
 
         // Create tenant (organization)
         $tenant = Tenant::query()->create([
@@ -91,7 +114,7 @@ final class RegisteredUserController extends Controller
             'package_id' => $package->isFree() ? $package->id : null,
             // Settled in USD when the visitor signs up from outside Ghana, and kept
             // so; a Ghana visitor's region stays open until evidence of Ghana exists.
-            'pricing_region' => app(\App\Services\Pricing\VisitorCurrency::class)->forVisitor($request) === 'USD' ? \App\Services\Pricing\GhanaEligibility::REGION_INTERNATIONAL : null,
+            'pricing_region' => $request->input('signup_currency') === 'USD' ? \App\Services\Pricing\GhanaEligibility::REGION_INTERNATIONAL : null,
         ]);
 
         // Provision tenant database and run migrations
@@ -108,8 +131,10 @@ final class RegisteredUserController extends Controller
             $lockedTenant->forceFill(['status' => TenantStatusEnum::ACTIVE])->save();
             $tenant->setRawAttributes($lockedTenant->getAttributes(), true);
         });
-        event(new Registered($user));
-        app(\App\Services\Platform\SignupAlerts::class)->signedUp($tenant);
+        \Illuminate\Support\Facades\DB::connection('landlord')->afterCommit(function () use ($user, $tenant): void {
+            event(new Registered($user));
+            app(\App\Services\Platform\SignupAlerts::class)->signedUp($tenant);
+        });
 
         // Login and set active tenant in session
         Auth::login($user);

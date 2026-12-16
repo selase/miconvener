@@ -22,7 +22,7 @@ final class PublicMailRateLimitTest extends TestCase
 
     public function test_invalid_signup_requests_are_limited_before_validation(): void
     {
-        for ($i = 0; $i < 5; $i++) {
+        for ($i = 0; $i < 3; $i++) {
             $this->postJson('/register', ['email' => 'invalid-'.$i])->assertUnprocessable();
         }
         $this->postJson('/register', ['email' => 'another-invalid'])->assertStatus(429)->assertHeader('Retry-After');
@@ -54,7 +54,7 @@ final class PublicMailRateLimitTest extends TestCase
 
     public function test_application_budget_limits_distributed_signup_requests(): void
     {
-        for ($i = 1; $i <= 100; $i++) {
+        for ($i = 1; $i <= 50; $i++) {
             $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.'.$i])->postJson('/register', ['email' => 'invalid-'.$i])->assertUnprocessable();
         }
         $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.101'])->postJson('/register', ['email' => 'invalid-101'])->assertStatus(429);
@@ -67,7 +67,7 @@ final class PublicMailRateLimitTest extends TestCase
 
     public function test_api_and_browser_share_signup_budget(): void
     {
-        for ($i = 0; $i < 5; $i++) {
+        for ($i = 0; $i < 3; $i++) {
             $this->postJson($i % 2 ? '/api/v1/auth/register' : '/register', ['email' => 'invalid-'.$i])->assertUnprocessable();
         }
         $this->postJson('/api/v1/auth/register', ['email' => 'invalid-six'])->assertStatus(429);

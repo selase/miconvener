@@ -20,6 +20,8 @@
 
     <form method="POST" action="{{ route('register') }}" class="mt-8">
         @csrf
+        <input type="hidden" name="signup_challenge" value="{{ $signupChallenge }}">
+        <div hidden aria-hidden="true"><label>Website<input type="text" name="contact_website" value="" tabindex="-1" autocomplete="off"></label></div>
 
         <div class="grid gap-8 md:grid-cols-2">
 

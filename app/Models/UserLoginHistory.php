@@ -12,7 +12,6 @@ use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 use Jenssegers\Agent\Agent;
@@ -52,7 +51,7 @@ final class UserLoginHistory extends Model
         return $this->belongsTo(User::class);
     }
 
-    public function setLoginLog(): void
+    public function setLoginLog(User $user): void
     {
         $agent = new Agent();
         $data = [];
@@ -70,7 +69,7 @@ final class UserLoginHistory extends Model
         $this->create([
             'uuid' => Str::uuid(),
             'tenant_id' => app(\App\Services\Tenancy\TenantContext::class)->activeTenantId(),
-            'user_id' => Auth::user()->id,
+            'user_id' => $user->id,
             'ip_address' => request()->ip(),
             'location' => Helper::getClientLocation(),
             'platform' => $agent->platform(),

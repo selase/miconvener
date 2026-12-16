@@ -57,13 +57,14 @@ final class RouteServiceProvider extends ServiceProvider
     {
         foreach (['signup', 'password-reset'] as $action) {
             RateLimiter::for($action, function (Request $request) use ($action): array {
-                $email = $request->input('email');
+                $email = $action === 'signup' && $request->routeIs('verification.send')
+                    ? $request->user()?->email : $request->input('email');
                 $recipient = is_string($email) ? mb_strtolower(mb_trim($email)) : '';
 
                 return [
-                    Limit::perMinutes(10, 5)->by($action.':ip:'.$request->ip()),
+                    Limit::perMinutes(10, $action === 'signup' ? 3 : 5)->by($action.':ip:'.$request->ip()),
                     Limit::perHour(3)->by($action.':recipient:'.hash('sha256', $recipient)),
-                    Limit::perHour(100)->by($action.':application'),
+                    Limit::perHour($action === 'signup' ? 50 : 100)->by($action.':application'),
                 ];
             });
         }

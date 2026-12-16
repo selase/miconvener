@@ -91,7 +91,7 @@ test('add-ons and AI tokens follow the organisation too', function (): void {
 });
 
 test('signing up from abroad records that the organisation was settled in USD, and from Ghana leaves it open', function (): void {
-    $register = fn (string $country, string $slug) => $this->withoutMiddleware(App\Http\Middleware\PreventRequestForgery::class)->post('/register', [
+    $register = fn (string $country, string $slug) => $this->withoutMiddleware(App\Http\Middleware\PreventRequestForgery::class)->submitVerifiedSignup([
         'first_name' => 'Ada', 'last_name' => 'Osei', 'organization_name' => 'Acme '.$slug, 'email' => $slug.'@acme.test',
         'password' => 'Password1!', 'password_confirmation' => 'Password1!', 'plan' => 'free', 'slug' => $slug,
     ], ['CF-IPCountry' => $country]);

@@ -45,7 +45,7 @@ final class CreateWorkspace
         try {
             $tenant = DB::connection('landlord')->transaction(function () use ($user, $input, $currency): Tenant {
                 $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
-                abort_unless(in_array($lockedUser->status, [null, User::STATUS_ACTIVE], true), 403);
+                abort_unless($lockedUser->hasVerifiedEmail() && in_array($lockedUser->status, [null, User::STATUS_ACTIVE], true), 403);
                 $existing = $this->existing($user, $input['request_key']);
                 if ($existing) {
                     if ($existing->name !== $input['organization_name'] || $existing->slug !== $input['slug']) {
@@ -58,7 +58,7 @@ final class CreateWorkspace
                 Role::query()->where('name', 'Org Superadmin')->whereNull('tenant_id')->firstOrFail();
 
                 return Tenant::query()->create([
-                    'name' => $input['organization_name'], 'slug' => $input['slug'], 'email' => $user->email,
+                    'name' => $input['organization_name'], 'slug' => $input['slug'], 'email' => $lockedUser->email,
                     'status' => TenantStatusEnum::ACTIVE, 'isolation_mode' => 'shared', 'db_driver' => 'pgsql',
                     'package_id' => $package->id,
                     'pricing_region' => $currency === 'USD' ? GhanaEligibility::REGION_INTERNATIONAL : null,

@@ -29,7 +29,7 @@ function registerWith(string $handle, string $email = 'ada@example.com'): \Illum
 {
     return test()
         ->withoutMiddleware(\App\Http\Middleware\PreventRequestForgery::class)
-        ->post('/register', [
+        ->submitVerifiedSignup([
             'first_name' => 'Ada',
             'last_name' => 'Osei',
             'organization_name' => 'Acme Events',

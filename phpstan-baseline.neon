@@ -469,12 +469,6 @@ parameters:
 			path: app/Http/Controllers/Admin/UsersController.php
 
 		-
-			rawMessage: 'Method App\Http\Controllers\Auth\RegisteredUserController::store() never returns Illuminate\Routing\Redirector so it can be removed from the return type.'
-			identifier: return.unusedType
-			count: 1
-			path: app/Http/Controllers/Auth/RegisteredUserController.php
-
-		-
 			rawMessage: 'Method App\Http\Controllers\Auth\TwoFactorChallengeController::store() has no return type specified.'
 			identifier: missingType.return
 			count: 1

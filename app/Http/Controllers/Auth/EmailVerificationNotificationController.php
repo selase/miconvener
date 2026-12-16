@@ -18,6 +18,9 @@ final class EmailVerificationNotificationController extends Controller
      */
     public function store(Request $request)
     {
+        if ($request->user()->hasVerifiedEmail() && $request->user()->pending_signup) {
+            return redirect()->route('register.complete');
+        }
         if ($request->user()->hasVerifiedEmail()) {
             return redirect()->intended(RouteServiceProvider::HOME);
         }

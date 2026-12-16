@@ -24,6 +24,7 @@ use Spatie\Permission\Traits\HasRoles;
  * @property-read string $name
  * @property-read string $gravatar
  * @property-read \Illuminate\Database\Eloquent\Collection<int, Role> $roles
+ * @property array{organization_name: string, slug: string, plan: string, signup_currency: string}|null $pending_signup
  * @property-read TenantMembership $pivot
  */
 final class User extends Authenticatable
@@ -58,7 +59,7 @@ final class User extends Authenticatable
      */
     protected $keyType = 'string';
 
-    protected $attributes = ['security_version' => 0];
+    protected $attributes = ['security_version' => 0, 'pending_signup' => null];
 
     protected $fillable = [
         'uuid',
@@ -86,6 +87,7 @@ final class User extends Authenticatable
         'password',
         'remember_token',
         'security_version',
+        'pending_signup',
         'two_factor_secret',
         'two_factor_recovery_codes',
     ];
@@ -98,6 +100,7 @@ final class User extends Authenticatable
     protected $casts = [
         'id' => 'string',
         'security_version' => 'integer',
+        'pending_signup' => 'encrypted:array',
         'email_verified_at' => 'datetime',
         'last_login_at' => 'datetime',
         'phone_no' => E164PhoneNumberCast::class.':GH',
