@@ -59,7 +59,7 @@ test('registering an organisation tells the staff it signed up', function (): vo
     Mail::fake();
     $marketing = staffMember('Platform Marketing');
 
-    $this->withoutMiddleware(App\Http\Middleware\PreventRequestForgery::class)->post('/register', [
+    $this->withoutMiddleware(App\Http\Middleware\PreventRequestForgery::class)->submitVerifiedSignup([
         'first_name' => 'Ada', 'last_name' => 'Osei', 'organization_name' => 'Acme Corp', 'email' => 'ada@acmecorp.com',
         'password' => 'Password1!', 'password_confirmation' => 'Password1!', 'plan' => 'free', 'slug' => 'acme-corp',
     ]);

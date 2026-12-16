@@ -17,6 +17,10 @@ final class EmailVerificationPromptController extends Controller
      */
     public function __invoke(Request $request)
     {
+        if ($request->user()->hasVerifiedEmail() && $request->user()->pending_signup) {
+            return redirect()->route('register.complete');
+        }
+
         return $request->user()->hasVerifiedEmail()
                     ? redirect()->intended(RouteServiceProvider::HOME)
                     : view('auth.verify-email');

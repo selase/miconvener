@@ -164,7 +164,7 @@ test('renewals charge the agreed price', function (): void {
 });
 
 test('signing up for Enterprise starts the organisation on Free', function (): void {
-    $this->post('/register', [
+    $this->submitVerifiedSignup([
         'first_name' => 'Ada',
         'last_name' => 'Osei',
         'organization_name' => 'Acme Corp',

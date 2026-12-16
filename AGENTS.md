@@ -426,3 +426,10 @@ Guest polling is event-specific and off by default. Only authorised event editor
 
 - Multi-organisation lifecycle writers are controlled by `MULTI_ORGANISATION_ACCESS_ENABLED` (false by default). Reconcile legacy affiliations/owners/canonical email collisions and upgrade every reader/worker before enabling. Once non-active membership states or security epochs are used, never roll back to readers that ignore them.
 - Organiser notification audiences use active membership plus event access, not `users.tenant_id`. Freeze staff identity and exact recipient email in delivery metadata, recheck both before transport/metering, and fail closed for legacy organiser deliveries without identity evidence. This does not cancel attendee receipts or already-accepted financial fulfilment.
+
+
+# Public signup abuse protection
+
+Public registration saves an encrypted `users.pending_signup` request and sends email verification; it must not provision or activate a tenant until the authenticated owner has verified their email and explicitly posts completion. Keep plan and pricing origin server-stored, revalidate handles, and serialize completion on the user row so retries cannot create duplicates. Preserve existing-account workspace creation's fresh verification checks. Honeypot and encrypted session-bound timing challenges are required on browser signup; verification resends share source, recipient and application budgets. Send welcome/staff signup alerts only after successful tenant creation commits.
+
+`organisations:cleanup-spam` is dry by default and accepts explicit reviewed IDs only. Preserve verified owners, shared identities, dedicated databases and any business/financial history. Require a verified private encrypted backup before deletion; never automatically delete organisations by name pattern alone. Retain global user identities when removing empty spam tenants.

@@ -51,6 +51,10 @@ final class AuthenticatedSessionController extends Controller
             }
         }
 
+        if ($request->user()?->pending_signup) {
+            return redirect()->route($request->user()->hasVerifiedEmail() ? 'register.complete' : 'verification.notice');
+        }
+
         // Capture user before checking roles to avoid unnecessary queries
         $user = $request->user();
 

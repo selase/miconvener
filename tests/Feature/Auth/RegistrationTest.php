@@ -51,7 +51,7 @@ test('new users can register with a paid plan', function () {
 
     $response = $this
         ->withoutMiddleware(App\Http\Middleware\PreventRequestForgery::class)
-        ->post('/register', [
+        ->submitVerifiedSignup([
             'first_name' => 'Ada',
             'last_name' => 'Osei',
             'organization_name' => 'Acme Corp',
@@ -71,7 +71,7 @@ test('new users can register on the free plan without paying', function () {
 
     $this
         ->withoutMiddleware(App\Http\Middleware\PreventRequestForgery::class)
-        ->post('/register', [
+        ->submitVerifiedSignup([
             'first_name' => 'Ada',
             'last_name' => 'Osei',
             'organization_name' => 'Acme Corp',
@@ -94,7 +94,7 @@ test('new users can register on the free plan without paying', function () {
 test('a free signup gets the free plan limits it was promised', function () {
     $this
         ->withoutMiddleware(App\Http\Middleware\PreventRequestForgery::class)
-        ->post('/register', [
+        ->submitVerifiedSignup([
             'first_name' => 'Ada',
             'last_name' => 'Osei',
             'organization_name' => 'Acme Corp',
@@ -119,7 +119,7 @@ test('registration creates a tenant for the new user', function () {
 
     $this
         ->withoutMiddleware(App\Http\Middleware\PreventRequestForgery::class)
-        ->post('/register', [
+        ->submitVerifiedSignup([
             'first_name' => 'Ada',
             'last_name' => 'Osei',
             'organization_name' => 'Test Organization',
@@ -159,17 +159,18 @@ test('registration creates a tenant for the new user', function () {
 test('registration requires all fields', function () {
     $this
         ->withoutMiddleware(App\Http\Middleware\PreventRequestForgery::class)
-        ->post('/register', [])
+        ->submitVerifiedSignup([])
         ->assertSessionHasErrors(['first_name', 'last_name', 'organization_name', 'email', 'password', 'plan']);
 });
 
 test('failed owner assignment never activates an ownerless new organisation', function (): void {
     Illuminate\Support\Facades\Mail::fake();
     App\Models\Role::query()->where('name', 'Org Superadmin')->delete();
-    $this->withoutMiddleware(App\Http\Middleware\PreventRequestForgery::class)->post('/register', [
+    $this->withoutMiddleware(App\Http\Middleware\PreventRequestForgery::class)->submitVerifiedSignup([
         'first_name' => 'Ada', 'last_name' => 'Osei', 'organization_name' => 'Incomplete organisation',
         'email' => 'incomplete@example.org', 'password' => 'Password1!', 'password_confirmation' => 'Password1!',
         'plan' => 'free', 'slug' => 'incomplete-org',
     ])->assertNotFound();
-    expect(App\Models\Tenant::query()->where('slug', 'incomplete-org')->firstOrFail()->status)->toBe(App\Enum\TenantStatusEnum::DEACTIVATED);
+    expect(App\Models\Tenant::query()->where('slug', 'incomplete-org')->exists())->toBeFalse();
+    expect(App\Models\User::query()->where('email', 'incomplete@example.org')->sole()->pending_signup)->not->toBeNull();
 });
